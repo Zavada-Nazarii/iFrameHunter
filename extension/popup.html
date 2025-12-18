@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>iFrame Hunter</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <h1>iFrame Hunter</h1>
+        <p class="subtitle">Моніторинг подій у фреймах поточної вкладки</p>
+      </div>
+      <div class="header-actions">
+        <button id="detachBtn" class="ghost-btn" title="Відкрити окреме вікно">⤢</button>
+        <button id="refreshBtn" class="ghost-btn" title="Оновити події">⟳</button>
+        <button id="clearBtn" class="ghost-btn" title="Очистити лог">🗑</button>
+      </div>
+    </header>
+
+    <section class="summary" id="summary">
+      <div>
+        <span class="label">Фрейми</span>
+        <strong id="frameCounter">0</strong>
+      </div>
+      <div>
+        <span class="label">Події</span>
+        <strong id="eventCounter">0</strong>
+      </div>
+      <div>
+        <span class="label">Попереджень</span>
+        <strong id="warningCounter">0</strong>
+      </div>
+    </section>
+
+    <section class="filters">
+      <input id="filterInput" type="search" placeholder="Фільтр за текстом або типом події" />
+      <select id="severityFilter">
+        <option value="all">Всі рівні</option>
+        <option value="info">Info</option>
+        <option value="warning">Warning</option>
+        <option value="error">Error</option>
+      </select>
+    </section>
+
+    <section class="preferences">
+      <label class="font-size-control">
+        <span>Розмір шрифту</span>
+        <input type="range" id="fontSizeControl" min="12" max="20" step="1" />
+      </label>
+      <span id="fontSizeLabel" class="font-size-label">14px</span>
+    </section>
+
+    <section class="event-panel">
+      <main id="eventList" class="event-list">
+        <div class="empty-state" id="emptyState">
+          Даних ще немає. Перейдіть на потрібний сайт і оновіть лог.
+        </div>
+      </main>
+
+      <footer class="app-footer">
+        <span id="statusMessage">Готово</span>
+        <span class="credit">Made by Zavada Nazarii</span>
+      </footer>
+    </section>
+
+    <div
+      id="resizeHandle"
+      class="resize-handle"
+      role="separator"
+      aria-orientation="vertical"
+      title="Потягніть, щоб розгорнути попап донизу"
+    >
+      ⇳
+    </div>
+
+    <template id="eventTemplate">
+      <article class="event" data-severity="info">
+        <div class="event-header">
+          <span class="chip" data-field="severity">INFO</span>
+          <span class="event-type" data-field="eventType"></span>
+          <span class="event-time" data-field="timestamp"></span>
+        </div>
+        <div class="event-summary" data-field="summary"></div>
+        <div class="event-frame" data-field="frame"></div>
+        <details class="event-details">
+          <summary>Деталі</summary>
+          <pre data-field="details"></pre>
+        </details>
+      </article>
+    </template>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

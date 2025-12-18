@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "iFrame Hunter",
+  "description": "Дебажте взаємодію frame/postMessage: розширення фіксує події у всіх фреймах сайту та показує причини, якщо дані недоступні.",
+  "version": "1.0.0",
+  "permissions": ["storage", "tabs", "windows"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "iFrame Hunter"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["contentScript.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start"
+    }
+  ],
+  "icons": {
+    "128": "icons/icon128.png"
+  }
+}
