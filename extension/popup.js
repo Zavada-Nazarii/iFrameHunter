@@ -2,6 +2,7 @@ const state = {
   events: [],
   filterText: '',
   severity: 'all',
+  openDetails: new Set(),
 };
 
 const MAX_RENDERED_EVENTS = 200;
@@ -11,6 +12,7 @@ const MAX_FONT_SIZE = 20;
 const DEFAULT_POPUP_HEIGHT = 520;
 const MIN_POPUP_HEIGHT = 420;
 const MAX_POPUP_HEIGHT = 900;
+const AUTO_REFRESH_INTERVAL = 1000;
 
 const preferences = {
   fontSize: DEFAULT_FONT_SIZE,
@@ -46,9 +48,14 @@ const refs = {
   fontSizeLabel: document.getElementById('fontSizeLabel'),
   resizeHandle: document.getElementById('resizeHandle'),
   detachBtn: document.getElementById('detachBtn'),
+  autoRefreshToggle: document.getElementById('autoRefreshToggle'),
 };
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+let autoRefreshTimerId = null;
+let isRefreshing = false;
+let isAutoRefreshEnabled = true;
 
 function formatTime(timestamp) {
   const date = new Date(timestamp);
@@ -136,13 +143,21 @@ function render() {
   const fragment = document.createDocumentFragment();
   limited.forEach((event) => {
     const node = refs.eventTemplate.content.firstElementChild.cloneNode(true);
+    node.dataset.eventId = event.id;
     node.dataset.severity = event.severity;
     node.querySelector('[data-field="severity"]').textContent = event.severity.toUpperCase();
     node.querySelector('[data-field="eventType"]').textContent = event.eventType;
     node.querySelector('[data-field="timestamp"]').textContent = formatTime(event.timestamp);
     node.querySelector('[data-field="summary"]').textContent = event.summary;
     node.querySelector('[data-field="frame"]').textContent = describeFrame(event.frame);
-    node.querySelector('[data-field="details"]').textContent = formatDetails(event.details);
+    const detailsNode = node.querySelector('.event-details');
+    const detailsContent = detailsNode?.querySelector('[data-field="details"]');
+    if (detailsContent) {
+      detailsContent.textContent = formatDetails(event.details);
+    }
+    if (detailsNode) {
+      detailsNode.open = state.openDetails.has(event.id);
+    }
     fragment.appendChild(node);
   });
 
@@ -192,9 +207,30 @@ function setPopupHeight(height, { persist = false } = {}) {
   }
 }
 
-async function refresh() {
+function syncOpenDetailsWithEvents() {
+  const validIds = new Set(state.events.map((event) => event.id));
+  state.openDetails.forEach((id) => {
+    if (!validIds.has(id)) {
+      state.openDetails.delete(id);
+    }
+  });
+}
+
+async function refresh({ silent = false, skipIfBusy = false } = {}) {
+  if (isRefreshing) {
+    if (skipIfBusy) {
+      return;
+    }
+    while (isRefreshing) {
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+  }
+  isRefreshing = true;
   try {
-    setStatus('Завантажуємо...');
+    if (!silent) {
+      setStatus('Завантажуємо...');
+    }
     const tabId = await getActiveTabId();
     if (!tabId) {
       setStatus('Не знайдено активної вкладки', true);
@@ -206,10 +242,14 @@ async function refresh() {
       return;
     }
     state.events = response?.events ?? [];
-    setStatus(`Отримано ${state.events.length} подій`);
+    syncOpenDetailsWithEvents();
+    const suffix = silent ? ' (авто)' : '';
+    setStatus(`Отримано ${state.events.length} подій${suffix}`);
     render();
   } catch (error) {
     setStatus(error.message || 'Помилка оновлення', true);
+  } finally {
+    isRefreshing = false;
   }
 }
 
@@ -226,6 +266,7 @@ async function clearLog() {
       return;
     }
     state.events = [];
+    state.openDetails.clear();
     render();
     setStatus('Лог очищено');
   } catch (error) {
@@ -295,6 +336,48 @@ async function openDetachedView() {
   }
 }
 
+function updateAutoRefreshToggle() {
+  if (!refs.autoRefreshToggle) return;
+  refs.autoRefreshToggle.textContent = isAutoRefreshEnabled ? '⏸' : '▶';
+  refs.autoRefreshToggle.title = isAutoRefreshEnabled ? 'Зупинити автооновлення' : 'Відновити автооновлення';
+  refs.autoRefreshToggle.setAttribute('aria-pressed', String(isAutoRefreshEnabled));
+}
+
+function stopAutoRefresh({ silent = false } = {}) {
+  if (autoRefreshTimerId !== null) {
+    clearInterval(autoRefreshTimerId);
+    autoRefreshTimerId = null;
+  }
+  if (!isAutoRefreshEnabled) {
+    updateAutoRefreshToggle();
+    return;
+  }
+  isAutoRefreshEnabled = false;
+  updateAutoRefreshToggle();
+  if (!silent) {
+    setStatus('Автооновлення призупинено');
+  }
+}
+
+function startAutoRefresh({ immediate = false, silent = false } = {}) {
+  if (autoRefreshTimerId !== null) {
+    clearInterval(autoRefreshTimerId);
+  }
+  autoRefreshTimerId = setInterval(() => {
+    refresh({ silent: true, skipIfBusy: true });
+  }, AUTO_REFRESH_INTERVAL);
+  isAutoRefreshEnabled = true;
+  updateAutoRefreshToggle();
+  if (!silent) {
+    setStatus('Автооновлення активне');
+  }
+  if (immediate) {
+    refresh({ silent: true, skipIfBusy: true });
+  }
+}
+
+window.addEventListener('unload', () => stopAutoRefresh({ silent: true }));
+
 refs.filterInput.addEventListener('input', (event) => {
   state.filterText = event.target.value.trim();
   render();
@@ -305,12 +388,42 @@ refs.severityFilter.addEventListener('change', (event) => {
   render();
 });
 
+if (refs.eventList) {
+  refs.eventList.addEventListener('toggle', (event) => {
+    const target = event.target;
+    if (!target || target.tagName?.toLowerCase() !== 'details') {
+      return;
+    }
+    const container = target.closest('[data-event-id]');
+    const eventId = container?.dataset?.eventId;
+    if (!eventId) {
+      return;
+    }
+    if (target.open) {
+      state.openDetails.add(eventId);
+    } else {
+      state.openDetails.delete(eventId);
+    }
+  });
+}
+
 refs.refreshBtn.addEventListener('click', refresh);
 refs.clearBtn.addEventListener('click', clearLog);
 
 refs.fontSizeControl.addEventListener('input', (event) => {
   setFontSize(event.target.value, { persist: true });
 });
+
+if (refs.autoRefreshToggle) {
+  refs.autoRefreshToggle.addEventListener('click', () => {
+    if (isAutoRefreshEnabled) {
+      stopAutoRefresh();
+    } else {
+      startAutoRefresh({ immediate: true });
+    }
+  });
+  updateAutoRefreshToggle();
+}
 
 if (refs.detachBtn) {
   if (isPanelView) {
@@ -325,7 +438,8 @@ attachResizeHandle();
 
 async function init() {
   await loadPreferences();
-  refresh();
+  await refresh();
+  startAutoRefresh({ silent: true });
 }
 
 init();
